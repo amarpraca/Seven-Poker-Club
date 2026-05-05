@@ -1,0 +1,67 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() { return request.auth != null; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+    function isAdmin() { return isSignedIn() && (
+      exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+      request.auth.token.email == 'amar.praca@gmail.com'
+    ); }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    
+    function isValidUser(data) {
+      return data.keys().hasAll(['displayName', 'balance', 'isEliminated', 'isAdmin']) &&
+             data.displayName is string && data.displayName.size() <= 32 &&
+             data.balance is number &&
+             data.isEliminated is bool &&
+             data.isAdmin is bool;
+    }
+
+    function isValidRound(data) {
+      return data.keys().hasAll(['roomId', 'pot', 'currentTurnId', 'lastBet', 'minBet', 'communityCards', 'playerStates', 'createdAt']) &&
+             data.roomId is string && data.pot is number;
+    }
+
+    match /admins/{adminId} {
+      allow read: if isSignedIn();
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn(); 
+      allow create: if isOwner(userId) && isValidUser(incoming());
+      allow update: if (isAdmin() || isOwner(userId) || isSignedIn()) && isValidUser(incoming());
+    }
+
+    match /rooms/{roomId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+      
+      match /rounds/{roundId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn();
+        allow update: if isSignedIn() && isValidRound(incoming());
+      }
+
+      match /messages/{messageId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() && incoming().userId == request.auth.uid;
+      }
+
+      match /events/{eventId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn();
+      }
+    }
+
+    match /transactions/{transactionId} {
+      allow read: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isSignedIn() && incoming().userId == request.auth.uid;
+    }
+  }
+}

@@ -1,0 +1,119 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Represents a player in the Seven Poker Club.",
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string" },
+        "balance": { "type": "number" },
+        "isEliminated": { "type": "boolean" },
+        "isAdmin": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["balance", "isEliminated"]
+    },
+    "Room": {
+      "title": "Room",
+      "description": "The main game room state.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "status": { "type": "string", "enum": ["WAITING", "DEALING", "BETTING", "SHOWDOWN", "CLEANUP"] },
+        "currentRoundId": { "type": "string" },
+        "activePlayerIds": { "type": "array", "items": { "type": "string" } },
+        "lastUpdated": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Round": {
+      "title": "Round",
+      "description": "A single poker hand/round.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string" },
+        "pot": { "type": "number" },
+        "currentTurnId": { "type": "string" },
+        "lastBet": { "type": "number" },
+        "minBet": { "type": "number" },
+        "communityCards": { "type": "array", "items": { "type": "string" } },
+        "playerStates": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "cards": { "type": "array", "items": { "type": "string" } },
+              "bet": { "type": "number" },
+              "folded": { "type": "boolean" },
+              "isAllIn": { "type": "boolean" },
+              "displayName": { "type": "string" }
+            }
+          }
+        },
+        "winnerId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "History of balance changes.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "amount": { "type": "number" },
+        "type": { "type": "string", "enum": ["START", "WIN", "LOSS", "ADMIN_ADJUST", "JOIN_BUYIN"] },
+        "roomId": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Chat message in a room.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "text": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      }
+    },
+    "GameEvent": {
+      "title": "GameEvent",
+      "description": "A notable event in a game round (bet, fold, win, etc).",
+      "type": "object",
+      "properties": {
+        "roundId": { "type": "string" },
+        "type": { "type": "string", "enum": ["ROUND_START", "PLAYER_JOIN", "PLAYER_BET", "PLAYER_FOLD", "ROUND_WIN", "PLAYER_ELIMINATED"] },
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "details": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      }
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "Player profile and balance."
+    },
+    "/rooms/{roomId}": {
+      "schema": "Room",
+      "description": "Metadata and state for a room."
+    },
+    "/rooms/{roomId}/rounds/{roundId}": {
+      "schema": "Round",
+      "description": "Poker rounds within a room."
+    },
+    "/rooms/{roomId}/messages/{messageId}": {
+      "schema": "Message",
+      "description": "Real-time chat messages."
+    },
+    "/rooms/{roomId}/events/{eventId}": {
+      "schema": "GameEvent",
+      "description": "Timeline of game events."
+    },
+    "/transactions/{transactionId}": {
+      "schema": "Transaction",
+      "description": "Audit log for chip movements."
+    }
+  }
+}

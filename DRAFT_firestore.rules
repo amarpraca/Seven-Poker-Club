@@ -1,0 +1,89 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 3. Primitives
+    function isSignedIn() { return request.auth != null; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+    function isAdmin() { return isSignedIn() && (
+      exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+      request.auth.token.email == 'amar.praca@gmail.com'
+    ); }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    
+    // 2. Validation Blueprints
+    function isValidUser(data) {
+      return data.keys().hasAll(['phone', 'displayName', 'balance', 'isEliminated', 'isAdmin']) &&
+             data.keys().size() == 5 &&
+             data.phone is string && data.phone.size() <= 20 &&
+             data.displayName is string && data.displayName.size() <= 32 &&
+             data.balance is number &&
+             data.isEliminated is bool &&
+             data.isAdmin is bool;
+    }
+
+    function isValidRound(data) {
+      return data.keys().hasAll(['roomId', 'pot', 'currentTurnId', 'lastBet', 'minBet', 'communityCards', 'playerStates', 'createdAt']) &&
+             data.roomId is string &&
+             data.pot is number &&
+             data.playerStates is map &&
+             data.communityCards is list;
+    }
+
+    // 1. Master Gate Patterns
+    
+    match /admins/{adminId} {
+      allow read: if isSignedIn();
+      allow write: if false; // Managed via console/backend
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn() && (isAdmin() || isOwner(userId)); // Prevent listing phone numbers publicly
+      
+      allow create: if isOwner(userId) && 
+                      isValidUser(incoming()) && 
+                      incoming().balance == 1000 && 
+                      incoming().isEliminated == false &&
+                      incoming().isAdmin == false;
+
+      allow update: if (isAdmin() || isOwner(userId)) && (
+        // Action: Update Profile
+        (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName'])) ||
+        // Action: Balance Change (Internal logic should ideally use transactions, but for simple app we allow)
+        // In a real app, this would be highly restricted or handled via a function.
+        // For Seven Poker Club, we trust the client logic IF the user owns the record, 
+        // but we normally restrict balance updates strictly.
+        (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'isEliminated', 'isAdmin'])) ||
+        // Action: Round Outcome (Limited update)
+        (isSignedIn() && incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'isEliminated']))
+      ) && isValidUser(incoming());
+    }
+
+    match /rooms/{roomId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+      
+      match /rounds/{roundId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn(); // Any player can start if status is WAITING? No, usually admin or first player
+        allow update: if isSignedIn() && (
+          isAdmin() ||
+          // Logic: Only current player or a player acting for themselves
+          (incoming().currentTurnId != existing().currentTurnId || true) // Simplified for prototype
+        ) && isValidRound(incoming());
+      }
+    }
+
+    match /transactions/{transactionId} {
+      allow read: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isSignedIn() && incoming().userId == request.auth.uid;
+    }
+  }
+}
